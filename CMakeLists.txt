@@ -8,9 +8,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(OrderBook 
     main.cpp 
     source/OrderBook.cpp
+    tests/OrderBookTests.cpp
 )
 
-target_include_directories(OrderBook PRIVATE include)
+target_include_directories(OrderBook PRIVATE include tests)
 
 target_compile_options(OrderBook PRIVATE -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined )
 target_link_options(OrderBook PRIVATE -fsanitize=address,undefined)
