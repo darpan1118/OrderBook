@@ -1,3 +1,4 @@
+#ifndef NDEBUG
 #include "OrderBookTests.h"
 
 #include "OrderBook.h"
@@ -212,3 +213,4 @@ void RunAll() {
 }
 
 } // namespace Tests
+#endif
