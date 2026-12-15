@@ -1,68 +1,141 @@
 #include "OrderBook.h"
 
-std::vector<Order::STrade> COrderBook::AddOrder(Order::SOrder order) {
-	std::vector<Order::STrade> trades;
-	if (!IsValidOrder(order)) {
-		return trades;
+#include "Order.h"
+#include "RandomOrderGenerator.h"
+
+namespace OrderBookInternals {
+constexpr auto kMinPrice = 1;
+constexpr auto kMaxPrice = 100'000;
+constexpr auto kMaxOrderId = 1'000'001;
+} // namespace OrderBookInternals
+
+COrderBook::COrderBook() {
+	const auto size = (OrderBookInternals::kMaxPrice - OrderBookInternals::kMinPrice) + 1;
+	mAsks.resize(size);
+	mBids.resize(size);
+	mOrderIds.resize(OrderBookInternals::kMaxOrderId, -1);
+}
+
+COrderBook::~COrderBook() {
+	mBids.clear();
+	mAsks.clear();
+	mOrderIds.clear();
+}
+
+void COrderBook::AddOrder(Order::SOrder order, std::vector<Order::STrade> &tradesOut) {
+
+	using namespace OrderBookInternals;
+	tradesOut.clear();
+	if (!IsValidOrder(order)) [[unlikely]] {
+		return;
 	}
-	auto OnLoopFinished = [this, &order](std::list<Order::SOrder> &remainingOrderList) {
-		auto remainingListIt = remainingOrderList.insert(remainingOrderList.end(), order);
-		mOrderIds[order.OrderId] = {order.Side, order.Price, remainingListIt};
-	};
 
 	if (order.Side == Order::SIDE::Buy) {
-		while (order.Quantity > 0 && !mAsks.empty() && order.Price >= mAsks.begin()->first) {
-			auto &askList = mAsks.begin()->second;
-			trades.push_back(MatchOrder(order, askList));
+		while (order.Quantity > 0 && mBestAsk != -1 && mBestAsk <= order.Price) {
+			const auto offset = mBestAsk - kMinPrice;
+			auto &limits = mAsks[offset];
+			auto &node = mPool[limits.headIdx].order;
+
+			auto tradeQuantitiy = std::min(order.Quantity, node.Quantity);
+			order.Quantity -= tradeQuantitiy;
+			node.Quantity -= tradeQuantitiy;
+			tradesOut.emplace_back(Order::STrade{
+			    .BuyOrderId = order.OrderId,
+			    .SellOrderId = node.OrderId,
+			    .Quantity = tradeQuantitiy,
+			    .Price = node.Price,
+			});
+
+			if (node.Quantity == 0) {
+				const auto headIdx = limits.headIdx;
+				Pop(limits, headIdx);
+				mOrderIds[node.OrderId] = -1;
+				mPool.RemoveFromPool(headIdx);
+				if (limits.headIdx == -1) {
+					AdvanceBestAsk();
+				}
+			}
 		}
+
 	} else {
-		while (order.Quantity > 0 && !mBids.empty() && order.Price <= mBids.begin()->first) {
-			auto &bidList = mBids.begin()->second;
-			trades.push_back(MatchOrder(order, bidList));
+		while (order.Quantity > 0 && mBestBid != -1 && mBestBid >= order.Price) {
+			const auto offset = mBestBid - kMinPrice;
+			auto &limits = mBids[offset];
+			auto &node = mPool[limits.headIdx].order;
+
+			auto tradeQuantitiy = std::min(order.Quantity, node.Quantity);
+			node.Quantity -= tradeQuantitiy;
+			order.Quantity -= tradeQuantitiy;
+			tradesOut.emplace_back(Order::STrade{
+			    .BuyOrderId = node.OrderId,
+			    .SellOrderId = order.OrderId,
+			    .Quantity = tradeQuantitiy,
+			    .Price = node.Price,
+			});
+
+			if (node.Quantity == 0) {
+				const auto headIdx = limits.headIdx;
+				Pop(limits, headIdx);
+				mOrderIds[node.OrderId] = -1;
+				mPool.RemoveFromPool(headIdx);
+				if (limits.headIdx == -1) {
+					AdvanceBestBid();
+				}
+			}
 		}
 	}
 
 	if (order.Quantity > 0) {
+		const auto freeIdx = mPool.AddToPool(order);
+		if (freeIdx == -1) [[unlikely]] {
+			return;
+		}
+		mOrderIds[order.OrderId] = freeIdx;
+		const auto offset = order.Price - kMinPrice;
+
 		if (order.Side == Order::SIDE::Buy) {
-			OnLoopFinished(mBids[order.Price]);
+			PushBack(mBids[offset], freeIdx);
+			if (mBestBid == -1 || order.Price > mBestBid) {
+				mBestBid = order.Price;
+			}
 		} else {
-			OnLoopFinished(mAsks[order.Price]);
+			PushBack(mAsks[offset], freeIdx);
+			if (mBestAsk == -1 || order.Price < mBestAsk) {
+				mBestAsk = order.Price;
+			}
 		}
 	}
-
-	return trades;
 }
 
 bool COrderBook::CancelOrder(std::int64_t orderId) {
-	auto it = mOrderIds.find(orderId);
-	if (it == mOrderIds.end()) {
-		return false; // Order not found
+	if (orderId < 0 || orderId >= static_cast<std::int64_t>(mOrderIds.size()) || mOrderIds[orderId] < 0) [[unlikely]] {
+		return false;
 	}
-
-	const auto &orderLocation = it->second;
-	if (orderLocation.Side == Order::SIDE::Buy) {
-		mBids[orderLocation.Price].erase(orderLocation.listIt);
-		if (mBids[orderLocation.Price].empty()) {
-			mBids.erase(orderLocation.Price);
+	const auto poolIdx = mOrderIds[orderId];
+	auto &order = mPool[poolIdx].order;
+	auto offset = order.Price - OrderBookInternals::kMinPrice;
+	if (order.Side == Order::SIDE::Buy) {
+		auto &level = mBids[offset];
+		Pop(level, poolIdx);
+		if (level.headIdx == -1 && order.Price == mBestBid) {
+			AdvanceBestBid();
 		}
 	} else {
-		mAsks[orderLocation.Price].erase(orderLocation.listIt);
-		if (mAsks[orderLocation.Price].empty()) {
-			mAsks.erase(orderLocation.Price);
+		auto &level = mAsks[offset];
+		Pop(level, poolIdx);
+		if (level.headIdx == -1 && order.Price == mBestAsk) {
+			AdvanceBestAsk();
 		}
 	}
 
-	mOrderIds.erase(it);
+	mPool.RemoveFromPool(poolIdx);
+	mOrderIds[orderId] = -1;
 	return true;
 }
 
-std::optional<std::int64_t> COrderBook::GetBestBid() const {
-	return mBids.empty() ? std::nullopt : std::optional<std::int64_t>(mBids.begin()->first);
-}
+std::int64_t COrderBook::GetBestBid() const { return mBestBid; }
 
-std::optional<std::int64_t> COrderBook::GetBestAsk() const {
-	return mAsks.empty() ? std::nullopt : std::optional<std::int64_t>(mAsks.begin()->first);
-}
+std::int64_t COrderBook::GetBestAsk() const { return mBestAsk; }
 
 bool COrderBook::IsValidOrder(const Order::SOrder &order) const {
 	if (order.OrderId <= 0) {
@@ -73,45 +146,82 @@ bool COrderBook::IsValidOrder(const Order::SOrder &order) const {
 		return false;
 	}
 
-	if (mOrderIds.find(order.OrderId) != mOrderIds.end()) {
+	if (order.Price < OrderBookInternals::kMinPrice || order.Price > OrderBookInternals::kMaxPrice) {
 		return false;
 	}
 
-	if (order.Price <= 0) {
+	if (order.OrderId < 0 || order.OrderId >= static_cast<std::int64_t>(mOrderIds.size()) ||
+	    mOrderIds[order.OrderId] >= 0) {
 		return false;
 	}
 
 	return true;
 }
 
-Order::STrade COrderBook::MatchOrder(Order::SOrder &order, std::list<Order::SOrder> &orderList) {
-	auto &askOrder = orderList.front();
-	Order::STrade trade;
-	trade.Price = askOrder.Price;
-	if (order.Side == Order::SIDE::Buy) {
-		trade.BuyOrderId = order.OrderId;
-		trade.SellOrderId = askOrder.OrderId;
+void COrderBook::PushBack(SPriceLimits &level, std::int32_t nodeIdx) {
+	if (nodeIdx == -1) {
+		return;
+	}
+	auto &node = mPool[nodeIdx];
+	node.nIdx = -1;
+
+	if (level.headIdx == -1) {
+		node.pIdx = -1;
+		level.headIdx = level.tailIdx = nodeIdx;
+		return;
+	}
+	node.pIdx = level.tailIdx;
+	mPool[level.tailIdx].nIdx = nodeIdx;
+	level.tailIdx = nodeIdx;
+}
+
+void COrderBook::Pop(SPriceLimits &level, std::int32_t nodeIdx) {
+	auto &node = mPool[nodeIdx];
+
+	if (node.pIdx != -1) {
+		mPool[node.pIdx].nIdx = node.nIdx;
 	} else {
-		trade.BuyOrderId = askOrder.OrderId;
-		trade.SellOrderId = order.OrderId;
+		level.headIdx = node.nIdx;
 	}
 
-	if (order.Quantity >= askOrder.Quantity) {
-		order.Quantity -= askOrder.Quantity;
-		trade.Quantity = askOrder.Quantity;
-		mOrderIds.erase(askOrder.OrderId);
-		orderList.pop_front();
-		if (orderList.empty()) {
-			if (order.Side == Order::SIDE::Buy) {
-				mAsks.erase(mAsks.begin());
-			} else {
-				mBids.erase(mBids.begin());
-			}
-		}
+	if (node.nIdx != -1) {
+		mPool[node.nIdx].pIdx = node.pIdx;
 	} else {
-		trade.Quantity = order.Quantity;
-		askOrder.Quantity -= order.Quantity;
-		order.Quantity = 0;
+		level.tailIdx = node.pIdx;
 	}
-	return trade;
+	node.pIdx = -1;
+	node.nIdx = -1;
+}
+
+void COrderBook::AdvanceBestBid() {
+	using namespace OrderBookInternals;
+	if (mBestBid == -1) {
+		return;
+	}
+
+	while (mBestBid >= kMinPrice && mBids[mBestBid - kMinPrice].headIdx == -1) {
+		--mBestBid;
+	}
+
+	if (mBestBid < kMinPrice) {
+		mBestBid = -1;
+		return;
+	}
+}
+
+void COrderBook::AdvanceBestAsk() {
+	using namespace OrderBookInternals;
+
+	if (mBestAsk == -1) {
+		return;
+	}
+
+	while (mBestAsk <= kMaxPrice && mAsks[mBestAsk - kMinPrice].headIdx == -1) {
+		++mBestAsk;
+	}
+
+	if (mBestAsk > kMaxPrice) {
+		mBestAsk = -1;
+		return;
+	}
 }

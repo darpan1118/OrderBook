@@ -9,6 +9,7 @@ add_executable(OrderBook
     main.cpp 
     source/OrderBook.cpp
     source/MappedOrderReader.cpp
+    source/Pool.cpp
 )
 
 target_sources(OrderBook PRIVATE

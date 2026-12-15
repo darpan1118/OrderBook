@@ -1,6 +1,8 @@
 #include "MappedOrderReader.h"
 #include "Order.h"
 #include "OrderBook.h"
+
+#include <filesystem>
 #ifndef NDEBUG
 #include "OrderBookTests.h"
 #endif
@@ -10,14 +12,21 @@
 #include <cstdio>
 
 int main() {
-	OrderGenerator::Generate();
+	if (!std::filesystem::exists("orders.bin")) {
+		OrderGenerator::Generate();
+	}
+
 	CMappedOrderReader reader("orders.bin");
 	COrderBook oBook;
 	std::size_t totalTrades = 0;
-	auto start = std::chrono::steady_clock::now();
 	auto val = reader.GetOrders();
+	std::vector<Order::STrade> tradesOut;
+
+	auto start = std::chrono::steady_clock::now();
+	tradesOut.reserve(val.size());
 	for (auto &i : val) {
-		totalTrades += oBook.AddOrder(i).size();
+		oBook.AddOrder(i, tradesOut);
+		totalTrades += tradesOut.size();
 	}
 
 	auto end = std::chrono::steady_clock::now();

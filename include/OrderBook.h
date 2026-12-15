@@ -1,31 +1,38 @@
 #pragma once
 
 #include "Order.h"
+#include "Pool.h"
 
-#include <list>
-#include <map>
-#include <optional>
-#include <unordered_map>
 #include <vector>
 
 class COrderBook {
   public:
-	std::vector<Order::STrade> AddOrder(Order::SOrder order);
+	COrderBook();
+	~COrderBook();
+
+	void AddOrder(Order::SOrder order, std::vector<Order::STrade> &tradesOut);
 	bool CancelOrder(std::int64_t orderId);
-	std::optional<std::int64_t> GetBestBid() const;
-	std::optional<std::int64_t> GetBestAsk() const;
+	std::int64_t GetBestBid() const;
+	std::int64_t GetBestAsk() const;
 
   private:
-	bool IsValidOrder(const Order::SOrder &order) const;
-	Order::STrade MatchOrder(Order::SOrder &order, std::list<Order::SOrder> &orderList);
-
-  private:
-	struct OrderLocation {
-		Order::SIDE Side;
-		std::int64_t Price;
-		std::list<Order::SOrder>::iterator listIt;
+	struct SPriceLimits {
+		std::int32_t headIdx{-1};
+		std::int32_t tailIdx{-1};
 	};
-	std::map<std::int64_t, std::list<Order::SOrder>, std::greater<std::int64_t>> mBids;
-	std::map<std::int64_t, std::list<Order::SOrder>, std::less<std::int64_t>> mAsks;
-	std::unordered_map<std::int64_t, OrderLocation> mOrderIds;
+
+	bool IsValidOrder(const Order::SOrder &order) const;
+
+	void PushBack(SPriceLimits &level, std::int32_t nodeIdx);
+	void Pop(SPriceLimits &level, std::int32_t nodeIdx);
+	void AdvanceBestBid();
+	void AdvanceBestAsk();
+
+  private:
+	std::vector<SPriceLimits> mBids;
+	std::vector<SPriceLimits> mAsks;
+	std::vector<std::int32_t> mOrderIds;
+	std::int32_t mBestAsk{-1};
+	std::int32_t mBestBid{-1};
+	COrderPool mPool;
 };

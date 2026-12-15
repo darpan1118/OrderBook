@@ -19,7 +19,7 @@ CMappedOrderReader::CMappedOrderReader(const std::string &filePath) {
 
 	mSize = st.st_size;
 
-	mData = ::mmap(nullptr, mSize, PROT_READ, MAP_PRIVATE, mFD, 0);
+	mData = ::mmap(nullptr, mSize, PROT_READ, MAP_PRIVATE | MAP_POPULATE, mFD, 0);
 	if (mData == MAP_FAILED) {
 		::close(mFD);
 		throw std::runtime_error("Unable to read file from memory");
