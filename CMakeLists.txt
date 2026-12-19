@@ -5,12 +5,41 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(OrderBook 
-    main.cpp 
-    source/OrderBook.cpp
-    source/MappedOrderReader.cpp
-    source/Pool.cpp
+find_package(Threads REQUIRED)
+
+add_library(net_epoll STATIC 
+    source/net/TCPServer.cpp
 )
+
+target_include_directories(net_epoll PUBLIC 
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_compile_definitions(net_epoll PRIVATE _GNU_SOURCE)
+target_compile_options(net_epoll PRIVATE
+    -Wall -Wextra -Wpedantic
+    $<$<CONFIG:DEBUG>:-g -fsanitize=address,undefined>
+)
+
+file(GLOB_RECURSE ORDERBOOK_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp"
+)
+
+add_executable(OrderBook
+    main.cpp
+    ${ORDERBOOK_SOURCES}
+)
+
+add_executable(tcp_test
+    source/net/network_main.cpp
+)
+
+target_link_libraries(tcp_test PRIVATE net_epoll Threads::Threads)
+target_compile_options(tcp_test PRIVATE
+    -Wall -Wextra -Wpedantic
+    $<$<CONFIG:DEBUG>:-g -fsanitize=address,undefined>
+)
+target_link_options(tcp_test PRIVATE $<$<CONFIG:DEBUG>:-fsanitize=address,undefined>)
 
 target_sources(OrderBook PRIVATE
     $<$<CONFIG:Debug>:tests/OrderBookTests.cpp>

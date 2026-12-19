@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Order.h"
+#include "engine/Order.h"
 
 #include <fcntl.h>
 #include <span>
@@ -16,8 +16,8 @@ class CMappedOrderReader {
 	CMappedOrderReader(const CMappedOrderReader &other) = delete;
 	CMappedOrderReader operator=(const CMappedOrderReader &other) = delete;
 
-	CMappedOrderReader(CMappedOrderReader &&other) = delete;
-	CMappedOrderReader operator=(CMappedOrderReader &&other) = delete;
+	CMappedOrderReader(CMappedOrderReader &&other) noexcept = delete;
+	CMappedOrderReader &operator=(CMappedOrderReader &&other) noexcept = delete;
 
 	~CMappedOrderReader();
 
