@@ -7,23 +7,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
 
-add_library(net_epoll STATIC 
+add_library(net_epoll STATIC
     source/net/TCPServer.cpp
 )
 
-target_include_directories(net_epoll PUBLIC 
+target_include_directories(net_epoll PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 target_compile_definitions(net_epoll PRIVATE _GNU_SOURCE)
 target_compile_options(net_epoll PRIVATE
     -Wall -Wextra -Wpedantic
-    $<$<CONFIG:DEBUG>:-g -fsanitize=address,undefined>
+    $<$<CONFIG:Debug>:-g>
+    $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
 
 file(GLOB_RECURSE ORDERBOOK_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp"
 )
+list(FILTER ORDERBOOK_SOURCES EXCLUDE REGEX "/source/net/")
 
 add_executable(OrderBook
     main.cpp
@@ -37,9 +39,12 @@ add_executable(tcp_test
 target_link_libraries(tcp_test PRIVATE net_epoll Threads::Threads)
 target_compile_options(tcp_test PRIVATE
     -Wall -Wextra -Wpedantic
-    $<$<CONFIG:DEBUG>:-g -fsanitize=address,undefined>
+    $<$<CONFIG:Debug>:-g>
+    $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
-target_link_options(tcp_test PRIVATE $<$<CONFIG:DEBUG>:-fsanitize=address,undefined>)
+target_link_options(tcp_test PRIVATE
+    $<$<CONFIG:Debug>:-fsanitize=address,undefined>
+)
 
 target_sources(OrderBook PRIVATE
     $<$<CONFIG:Debug>:tests/OrderBookTests.cpp>
@@ -53,12 +58,12 @@ target_include_directories(OrderBook PRIVATE
 
 target_compile_options(OrderBook PRIVATE
     -Wall -Wextra -Wpedantic
-    $<$<CONFIG:Debug>:-g -fsanitize=address,undefined>
+    $<$<CONFIG:Debug>:-g>
+    $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
 target_link_options(OrderBook PRIVATE
     $<$<CONFIG:Debug>:-fsanitize=address,undefined>
 )
-
 
 add_custom_target(format
   COMMAND sh -c "git ls-files -z --cached --others --exclude-standard '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' '*.hxx' | xargs -0 -r clang-format -i"
